@@ -58,12 +58,32 @@ jobs:
       - name: Build Turnip (iOS 17 arm64) & AdrenoMetal plugin
         run: |
           cd UniXNU
-          python3 -m venv .venv
-          .venv/bin/pip install -r scripts/requirements-adreno-compiler.txt
-          .venv/bin/python scripts/build-turnip-darwin.py --target ios
-          .venv/bin/python scripts/build-adreno-metal-plugin.py --target ios --no-replay
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          ROOT = Path.cwd()
+          def run(*cmd):
+              print('+', *cmd, flush=True)
+              subprocess.run([str(c) for c in cmd], check=True)
+          def checkout(path, pin):
+              path.mkdir(parents=True, exist_ok=True)
+              run('git', 'init', '-q', path)
+              run('git', '-C', path, 'fetch', '--depth=1', pin.get('mirror', pin['repository']), pin['commit'])
+              run('git', '-C', path, 'checkout', '--detach', 'FETCH_HEAD')
+          pins = json.loads((ROOT / 'scripts/data/adreno-compiler-inputs.json').read_text())
+          mesa = ROOT / '.cache/mesa-work'
+          checkout(mesa, pins['mesa'])
+          for patch in pins['patches']:
+              run('git', '-C', mesa, 'apply', ROOT / patch)
+          translator = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']
+          checkout(ROOT / '.cache/gpu-reference/metal2vulkan', translator)
+          PY
+          python3 -m venv .cache/mesa-venv
+          .cache/mesa-venv/bin/pip install -r scripts/requirements-adreno-compiler.txt
+          .cache/mesa-venv/bin/python scripts/build-turnip-darwin.py --target ios
+          .cache/mesa-venv/bin/python scripts/build-adreno-metal-plugin.py --target ios --no-replay
           mkdir -p "$GITHUB_WORKSPACE/out"
-          ADRENO_PLUGIN_DIR="$PWD/build/adreno-metal-plugin" .venv/bin/python scripts/make-gpu-addon.py --publish --no-daemon "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin"
+          ADRENO_PLUGIN_DIR="$PWD/build/adreno-metal-plugin" .cache/mesa-venv/bin/python scripts/make-gpu-addon.py --publish --no-daemon "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin"
           ls -lh "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin" "$PWD/build/adreno-metal-plugin/NativeAdrenoMetal.bundle/"
           {
             echo "=== NativeAdrenoMetal ==="
