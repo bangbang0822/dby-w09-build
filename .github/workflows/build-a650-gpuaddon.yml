@@ -1,0 +1,83 @@
+name: build-a650-gpuaddon
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner image"
+        type: choice
+        options: ["macos-15", "macos-14", "macos-26"]
+        default: "macos-15"
+
+permissions:
+  contents: read
+
+jobs:
+  build-gpuaddon:
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Clone UniXNU core (dby-w09 pinned)
+        run: |
+          git clone --branch dby-w09 https://github.com/bangbang0822/UniXNU-core-dby-w09.git UniXNU
+          git -C UniXNU checkout --detach 7b5551f27d0eb576b4b6cb38b63c76c7d1361c77
+          git -C UniXNU submodule update --init --recursive
+
+      - name: Apply A650 Turnip & AdrenoMetal patches (ref-gts7xlwifi)
+        run: |
+          git -C UniXNU/drivers/AdrenoMetal apply "$GITHUB_WORKSPACE/device/a650-patches/0001-gts7xlwifi-local-changes-next2.next11.patch"
+          git -C UniXNU/drivers/AdrenoMetal apply "$GITHUB_WORKSPACE/device/a650-patches/0002-gts7xlwifi-fresh-shader-cache-directories-next13.patch"
+          cp "$GITHUB_WORKSPACE/device/a650-patches/turnip-darwin-bo-retire-safe.patch" UniXNU/patches/mesa/turnip-darwin-bo-retire-safe.patch
+          git -C UniXNU apply --include="scripts/macho-self-bind-weak-imports.py" "$GITHUB_WORKSPACE/device/a650-patches/0003-gts7xlwifi-rebase-Turnip-retire-safe-BOs-onto-main-s.patch"
+          python3 - <<'PY'
+          import json
+          p = 'UniXNU/scripts/data/adreno-compiler-inputs.json'
+          d = json.load(open(p))
+          patch = 'patches/mesa/turnip-darwin-bo-retire-safe.patch'
+          if patch not in d['mesa_patches']:
+              d['mesa_patches'].append(patch)
+          json.dump(d, open(p, 'w'), indent=2)
+          print('mesa_patches count:', len(d['mesa_patches']))
+          PY
+
+      - name: Install build tools
+        run: |
+          brew install llvm lld cmake ninja glslang bison flex shaderc spirv-tools
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          rustup target add --toolchain 1.98.0 aarch64-apple-ios
+          {
+            echo "$(brew --prefix bison)/bin"
+            echo "$(brew --prefix llvm)/bin"
+            echo "$(brew --prefix lld)/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Build Turnip (iOS 17 arm64) & AdrenoMetal plugin
+        run: |
+          cd UniXNU
+          python3 -m venv .venv
+          .venv/bin/pip install -r scripts/requirements-adreno-compiler.txt
+          .venv/bin/python scripts/build-turnip-darwin.py --target ios
+          .venv/bin/python scripts/build-adreno-metal-plugin.py --target ios --no-replay
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          ADRENO_PLUGIN_DIR="$PWD/build/adreno-metal-plugin" .venv/bin/python scripts/make-gpu-addon.py --publish --no-daemon "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin"
+          ls -lh "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin" "$PWD/build/adreno-metal-plugin/NativeAdrenoMetal.bundle/"
+          {
+            echo "=== NativeAdrenoMetal ==="
+            codesign -dvvv "$PWD/build/adreno-metal-plugin/NativeAdrenoMetal.bundle/NativeAdrenoMetal" 2>&1 || true
+            echo "=== libvulkan_freedreno.dylib ==="
+            codesign -dvvv "$PWD/build/adreno-metal-plugin/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" 2>&1 || true
+          } | tee "$GITHUB_WORKSPACE/out/cdhashes.txt"
+          shasum -a 256 "$GITHUB_WORKSPACE/out/gpuaddon-a650.bin" | tee -a "$GITHUB_WORKSPACE/out/cdhashes.txt"
+
+      - name: Upload A650 GPU addon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a650-gpuaddon-bundle
+          path: |
+            out/gpuaddon-a650.bin
+            out/cdhashes.txt
+          retention-days: 7
