@@ -35,6 +35,13 @@ jobs:
           git -C UniXNU apply --include="scripts/macho-self-bind-weak-imports.py" "$GITHUB_WORKSPACE/device/a650-patches/0003-gts7xlwifi-rebase-Turnip-retire-safe-BOs-onto-main-s.patch"
           python3 - <<'PY'
           import json
+          from pathlib import Path
+          wire = Path('UniXNU/drivers/GopFramebuffer/NativeGOPWire.h')
+          txt = wire.read_text()
+          old = 'enum { NGP_BGRX8888=1,NGP_RGBA16F_LINEAR=2,NGP_RGBA16F_ENCODED=3,NGP_VERSION=1 };'
+          new = 'enum { NGP_BGRX8888=1,NGP_RGBA16F_LINEAR=2,NGP_RGBA16F_ENCODED=3,NGP_XR10=4,NGP_VERSION=1 };'
+          assert old in txt, 'NativeGOPWire.h enum line not found'
+          wire.write_text(txt.replace(old, new, 1))
           p = 'UniXNU/scripts/data/adreno-compiler-inputs.json'
           d = json.load(open(p))
           patch = 'patches/mesa/turnip-darwin-bo-retire-safe.patch'
@@ -43,6 +50,17 @@ jobs:
           json.dump(d, open(p, 'w'), indent=2)
           print('patches count:', len(d['patches']))
           PY
+
+      - name: Cache Turnip & Rust bridge build
+        uses: actions/cache@v4
+        with:
+          path: |
+            UniXNU/build/mesa-tu-ios
+            UniXNU/build/adreno-metal-bridge
+            UniXNU/.cache/gpu-reference/metal2vulkan/target
+          key: ${{ runner.os }}-a650-gpuaddon-${{ hashFiles('device/a650-patches/**') }}
+          restore-keys: |
+            ${{ runner.os }}-a650-gpuaddon-
 
       - name: Install build tools
         run: |
