@@ -38,10 +38,10 @@ jobs:
           p = 'UniXNU/scripts/data/adreno-compiler-inputs.json'
           d = json.load(open(p))
           patch = 'patches/mesa/turnip-darwin-bo-retire-safe.patch'
-          if patch not in d['mesa_patches']:
-              d['mesa_patches'].append(patch)
+          if patch not in d['patches']:
+              d['patches'].append(patch)
           json.dump(d, open(p, 'w'), indent=2)
-          print('mesa_patches count:', len(d['mesa_patches']))
+          print('patches count:', len(d['patches']))
           PY
 
       - name: Install build tools
