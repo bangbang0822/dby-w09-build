@@ -1,0 +1,36 @@
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index b0b456d..8e81ccf 100644
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -37,6 +37,8 @@
+ #include <mach-o/loader.h>
+ #include <execinfo.h>
+ #include <mach/mach.h>
++#include <mach/thread_act.h>
++#include <mach/thread_policy.h>
+ #include <thread>
+ #include <fcntl.h>
+ #include <unistd.h>
+@@ -2229,6 +2231,22 @@ static void encodeAdoptReference() {
+  const pthread_t reference=gEncodeReference.load(std::memory_order_acquire);
+  if(!reference)return;
+  adopted=true;
++ // UniXNU/AdrenoMetal 5f806366 S1, compositor only. Use borrowed Mach ports.
++ if(nativeIsRenderServer()) {
++  const thread_t refMach=pthread_mach_thread_np(reference);
++  thread_time_constraint_policy_data_t tc{};
++  mach_msg_type_number_t count=THREAD_TIME_CONSTRAINT_POLICY_COUNT;
++  boolean_t def=FALSE;
++  const kern_return_t got=refMach==MACH_PORT_NULL?KERN_INVALID_ARGUMENT:
++   thread_policy_get(refMach,THREAD_TIME_CONSTRAINT_POLICY,(thread_policy_t)&tc,&count,&def);
++  kern_return_t applied=KERN_FAILURE;
++  if(got==KERN_SUCCESS && !def && count==THREAD_TIME_CONSTRAINT_POLICY_COUNT && tc.period && tc.computation)
++   applied=thread_policy_set(pthread_mach_thread_np(pthread_self()),THREAD_TIME_CONSTRAINT_POLICY,
++                             (thread_policy_t)&tc,THREAD_TIME_CONSTRAINT_POLICY_COUNT);
++  os_log(OS_LOG_DEFAULT,"R117 encoder get=%{public}d default=%{public}d period=%{public}u computation=%{public}u set=%{public}d",
++         (int)got,(int)def,(unsigned)tc.period,(unsigned)tc.computation,(int)applied);
++  if(applied==KERN_SUCCESS)return;
++ }
+  int policy=SCHED_OTHER;sched_param param{};
+  if(pthread_getschedparam(reference,&policy,&param) || policy==SCHED_OTHER)return;
+  (void)pthread_setschedparam(pthread_self(),policy,&param);

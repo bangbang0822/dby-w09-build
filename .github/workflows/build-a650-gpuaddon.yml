@@ -31,6 +31,7 @@ jobs:
         run: |
           git -C UniXNU/drivers/AdrenoMetal apply "$GITHUB_WORKSPACE/device/a650-patches/0001-gts7xlwifi-local-changes-next2.next11.patch"
           git -C UniXNU/drivers/AdrenoMetal apply "$GITHUB_WORKSPACE/device/a650-patches/0002-gts7xlwifi-fresh-shader-cache-directories-next13.patch"
+          git -C UniXNU/drivers/AdrenoMetal apply "$GITHUB_WORKSPACE/device/a650-patches/0004-r117-encoder-policy.patch"
           cp "$GITHUB_WORKSPACE/device/a650-patches/turnip-darwin-bo-retire-safe.patch" UniXNU/patches/mesa/turnip-darwin-bo-retire-safe.patch
           git -C UniXNU apply --include="scripts/macho-self-bind-weak-imports.py" "$GITHUB_WORKSPACE/device/a650-patches/0003-gts7xlwifi-rebase-Turnip-retire-safe-BOs-onto-main-s.patch"
           python3 - <<'PY'
